@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiretap — who talks to whom</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234c8dff' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='5' cy='12' r='2.5'/%3E%3Ccircle cx='19' cy='5' r='2.5'/%3E%3Ccircle cx='19' cy='19' r='2.5'/%3E%3Cpath d='M7.3 11 16.7 6M7.3 13l9.4 5'/%3E%3C/svg%3E">
+<style>
+  /* ------------------------------------------------------------------ tokens */
+  :root {
+    color-scheme: light;
+    --page: #f3f4f6; --surface: #ffffff; --surface-2: #f8f9fb; --sunken: #eef0f3;
+    --ink: #14171b; --ink-2: #5b636e; --ink-3: #8a929d;
+    --line: #e4e7eb; --line-2: #d2d7dd;
+    --accent: #2563eb; --accent-soft: rgba(37,99,235,.10); --accent-ink: #ffffff;
+    --tcp: #257de0; --udp: #f47230; --other: #00b894; --me: #6a4ce2;
+    --lan: #4b6584; --net: #98a1ab;
+    --good: #0a9c22; --warn: #d99a00; --crit: #dc3c3d;
+    --hover: rgba(16,24,40,.04); --sel: rgba(37,99,235,.08);
+    --shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.06);
+    --shadow-lg: 0 18px 48px rgba(16,24,40,.20);
+    --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0d10; --surface: #13161a; --surface-2: #181c21; --sunken: #0f1215;
+    --ink: #e8eaed; --ink-2: #9aa2ad; --ink-3: #69717b;
+    --line: #22272e; --line-2: #2e343c;
+    --accent: #4c8dff; --accent-soft: rgba(76,141,255,.14); --accent-ink: #ffffff;
+    --tcp: #338ced; --udp: #e76624; --other: #00a888; --me: #9887ef;
+    --lan: #6c84a6; --net: #59616b;
+    --good: #2bc348; --warn: #f2b01e; --crit: #ef5354;
+    --hover: rgba(255,255,255,.035); --sel: rgba(76,141,255,.12);
+    --shadow: 0 1px 2px rgba(0,0,0,.35);
+    --shadow-lg: 0 18px 48px rgba(0,0,0,.55);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root[data-theme="auto"] {
+      color-scheme: dark;
+      --page: #0b0d10; --surface: #13161a; --surface-2: #181c21; --sunken: #0f1215;
+      --ink: #e8eaed; --ink-2: #9aa2ad; --ink-3: #69717b;
+      --line: #22272e; --line-2: #2e343c;
+      --accent: #4c8dff; --accent-soft: rgba(76,141,255,.14); --accent-ink: #ffffff;
+      --tcp: #338ced; --udp: #e76624; --other: #00a888; --me: #9887ef;
+      --lan: #6c84a6; --net: #59616b;
+      --good: #2bc348; --warn: #f2b01e; --crit: #ef5354;
+      --hover: rgba(255,255,255,.035); --sel: rgba(76,141,255,.12);
+      --shadow: 0 1px 2px rgba(0,0,0,.35);
+      --shadow-lg: 0 18px 48px rgba(0,0,0,.55);
+    }
+  }
+
+  /* ------------------------------------------------------------------ base */
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+         -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .muted { color: var(--ink-2); }
+  .faint { color: var(--ink-3); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .hidden { display: none !important; }
+  .ico { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
+
+  .app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+
+  /* ------------------------------------------------------------------ sidebar */
+  .side { position: sticky; top: 0; height: 100vh; overflow: auto; display: flex; flex-direction: column;
+          gap: 2px; padding: 16px 12px; background: var(--surface); border-right: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; }
+  .brand .logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+                 background: linear-gradient(135deg, var(--accent), var(--me)); color: #fff; }
+  .brand .logo .ico { width: 18px; height: 18px; }
+  .brand b { font-size: 15px; font-weight: 650; letter-spacing: -.01em; display: block; }
+  .brand span { font-size: 12px; color: var(--ink-3); }
+  .navlabel { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3);
+              padding: 14px 10px 6px; font-weight: 600; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px;
+         color: var(--ink-2); text-decoration: none; font-weight: 500; }
+  .nav:hover { background: var(--hover); color: var(--ink); }
+  .nav.on { background: var(--accent-soft); color: var(--accent); }
+  .nav .badge { margin-left: auto; }
+  .badge { font-size: 11px; font-weight: 600; min-width: 20px; padding: 1px 6px; border-radius: 999px; text-align: center;
+           background: var(--sunken); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .badge:empty { display: none; }
+  .badge.crit { background: var(--crit); color: #fff; }
+  .badge.warn { background: var(--warn); color: #111; }
+  .side .grow { flex: 1; min-height: 16px; }
+  .opts { display: grid; gap: 10px; padding: 12px 10px; border-top: 1px solid var(--line); }
+  .switch { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 13px; color: var(--ink); }
+  .switch input { appearance: none; flex: none; width: 30px; height: 18px; margin: 1px 0 0; border-radius: 999px;
+                  background: var(--line-2); position: relative; cursor: pointer; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+                         background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::after { transform: translateX(12px); }
+  .switch small { display: block; color: var(--ink-3); font-size: 11.5px; }
+  .theme { display: flex; background: var(--sunken); border-radius: 8px; padding: 2px; }
+  .theme button { flex: 1; border: 0; background: none; padding: 4px 0; border-radius: 6px; font-size: 12px;
+                  color: var(--ink-2); cursor: pointer; }
+  .theme button.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+  .sysinfo { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; padding: 10px 10px 2px;
+             border-top: 1px solid var(--line); }
+  .sysinfo dt { color: var(--ink-3); }
+  .sysinfo dd { margin: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .notice { font-size: 12px; color: var(--warn); padding: 6px 10px 0; }
+
+  /* ------------------------------------------------------------------ top bar */
+  .content { min-width: 0; display: flex; flex-direction: column; }
+  .topbar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+            padding: 12px 28px; border-bottom: 1px solid var(--line);
+            background: color-mix(in srgb, var(--page) 88%, transparent); backdrop-filter: blur(10px); }
+  .topbar h1 { font-size: 18px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  .topbar .desc { font-size: 12.5px; color: var(--ink-2); }
+  .spacer { flex: 1; }
+  .focus { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px;
+           background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 500; max-width: 340px; }
+  .focus span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .focus button { border: 0; background: none; color: inherit; cursor: pointer; width: 20px; height: 20px; border-radius: 50%;
+                  display: grid; place-items: center; padding: 0; }
+  .focus button:hover { background: var(--accent-soft); }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px;
+          border: 1px solid var(--line); background: var(--surface); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); flex: none; }
+  .dot.paused { background: var(--warn); }
+  .dot.down { background: var(--crit); }
+  .dot.stopped { background: var(--ink-3); }
+  .dot.rec { background: var(--crit); box-shadow: 0 0 0 0 color-mix(in srgb, var(--crit) 60%, transparent);
+             animation: pulse 1.8s ease-out infinite; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .dot.rec { animation: none; } * { transition: none !important; } }
+
+  /* ------------------------------------------------------------------ buttons */
+  .btn { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+         border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 500;
+         text-decoration: none; white-space: nowrap; }
+  .btn:hover { background: var(--surface-2); border-color: var(--ink-3); }
+  .btn:disabled { opacity: .5; cursor: progress; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.rec { background: var(--crit); border-color: var(--crit); color: #fff; }
+  .btn.rec:hover { filter: brightness(1.08); }
+  .btn.danger { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 45%, var(--line-2)); }
+  .btn.ghost { border-color: transparent; background: none; color: var(--ink-2); }
+  .btn.ghost:hover { background: var(--hover); color: var(--ink); }
+  .btn.icon { padding: 6px; }
+  .btn.sm { padding: 3px 8px; font-size: 12px; }
+  .btn.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+  .menu { position: relative; }
+  .menu > summary { list-style: none; }
+  .menu > summary::-webkit-details-marker { display: none; }
+  .menu-pop { position: absolute; right: 0; top: calc(100% + 6px); min-width: 230px; z-index: 30; padding: 6px;
+              background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg); }
+  .menu-pop button, .menu-pop a { display: flex; width: 100%; align-items: center; gap: 10px; padding: 8px 10px; border: 0;
+              background: none; border-radius: 6px; cursor: pointer; text-align: left; color: var(--ink); text-decoration: none; font-size: 13px; }
+  .menu-pop button:hover, .menu-pop a:hover { background: var(--hover); }
+  .menu-pop .danger { color: var(--crit); }
+  .menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+  .menu-pop small { display: block; color: var(--ink-3); font-size: 11.5px; }
+  .seg { display: inline-flex; background: var(--sunken); border-radius: 8px; padding: 2px; gap: 2px; }
+  .seg button { border: 0; background: none; padding: 4px 10px; border-radius: 6px; font-size: 12.5px; cursor: pointer; color: var(--ink-2); }
+  .seg button.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 500; }
+
+  /* ------------------------------------------------------------------ layout + cards */
+  main { padding: 24px 28px 56px; width: 100%; max-width: 1720px; margin: 0 auto; }
+  .page { display: none; gap: 16px; }
+  .page.on { display: grid; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
+          min-width: 0; display: flex; flex-direction: column; }
+  .card-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 18px 0; }
+  .card-h h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  .card-h .sub { font-size: 12px; color: var(--ink-3); }
+  .card-b { padding: 12px 18px 16px; min-width: 0; }
+  .card-b.flush { padding: 8px 0 0; }
+  .link { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 12.5px; padding: 0; font-weight: 500; }
+  .link:hover { text-decoration: underline; }
+  .grid-main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; }
+  .stack { display: grid; gap: 16px; align-content: start; min-width: 0; }
+  @media (max-width: 1350px) { .grid-3 { grid-template-columns: 1fr 1fr; } .grid-3 > :last-child { grid-column: 1 / -1; } }
+  @media (max-width: 1150px) { .grid-main, .grid-3 { grid-template-columns: 1fr; } }
+
+  /* KPI tiles */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
+          padding: 14px 16px 12px; position: relative; overflow: hidden; min-width: 0; }
+  .tile.click { cursor: pointer; }
+  .tile.click:hover { border-color: var(--line-2); }
+  .tile .label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12px; font-weight: 500; }
+  .tile .label .ico { width: 14px; height: 14px; color: var(--ink-3); }
+  .tile .value { font-size: 26px; font-weight: 650; letter-spacing: -.02em; margin-top: 4px; font-variant-numeric: tabular-nums;
+                 white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .value.crit { color: var(--crit); }
+  .tile .hint { font-size: 12px; color: var(--ink-3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile svg.spark { position: absolute; right: 0; bottom: 0; width: 55%; height: 44px; opacity: .9; pointer-events: none; }
+
+  /* ------------------------------------------------------------------ network map */
+  .mapcard { position: relative; }
+  #graph { width: 100%; height: 520px; display: block; touch-action: none; cursor: grab;
+           background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 22px 22px; }
+  #graph .edge { stroke-linecap: round; opacity: .7; transition: opacity .2s; }
+  #graph .edge.dim, #graph .node.dim { opacity: .1; }
+  #graph .node { transition: opacity .2s; }
+  #graph .node circle.body { stroke: var(--surface); stroke-width: 2.5; }
+  #graph .node circle.halo { fill: none; stroke: var(--accent); stroke-width: 2.5; opacity: 0; }
+  #graph .node.sel circle.halo { opacity: 1; }
+  #graph .node text { fill: var(--ink); font-size: 11px; font-weight: 500; paint-order: stroke;
+                      stroke: var(--surface); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+  .mapcard.full { position: fixed; inset: 12px; z-index: 40; box-shadow: var(--shadow-lg); }
+  .mapcard.full #graph { height: calc(100vh - 24px - 96px); }
+  .legend { display: flex; gap: 6px 16px; flex-wrap: wrap; color: var(--ink-2); font-size: 12px; padding: 10px 18px 14px;
+            border-top: 1px solid var(--line); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; }
+  .legend i.c { width: 10px; height: 10px; border-radius: 50%; }
+  .map-empty { position: absolute; inset: 60px 0 50px; display: grid; place-items: center; color: var(--ink-3);
+               pointer-events: none; text-align: center; font-size: 13px; }
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 39; }
+
+  /* rate chart */
+  #rate { width: 100%; height: 210px; display: block; }
+  #rate .gridline { stroke: var(--line); stroke-width: 1; }
+  #rate .baseline { stroke: var(--line-2); stroke-width: 1; }
+  #rate .tick { fill: var(--ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+  #rate .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+  #rate .cross { stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 3 3; }
+
+  /* ------------------------------------------------------------------ lists */
+  .rank { list-style: none; margin: 0; padding: 0; }
+  .rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 18px; cursor: pointer; }
+  .rank li:hover { background: var(--hover); }
+  .rank .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .rank .who b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank .who .ico { color: var(--ink-3); }
+  .rank .val { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .rank .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
+  .rank .bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+  .rank .bar i.me { background: var(--me); }
+  .empty { color: var(--ink-3); padding: 28px 12px; text-align: center; white-space: normal; font-size: 13px; }
+
+  /* alerts */
+  .alerts { list-style: none; margin: 0; padding: 0; }
+  .alerts li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 18px;
+               border-top: 1px solid var(--line); align-items: start; }
+  .alerts li:first-child { border-top: 0; }
+  .alerts li.click { cursor: pointer; }
+  .alerts li.click:hover { background: var(--hover); }
+  .alerts .when { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .alerts .kind { font-weight: 600; margin-right: 6px; }
+  .alerts .lvlword { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-right: 8px; }
+  .lvl-ic { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .critical .lvl-ic { background: color-mix(in srgb, var(--crit) 16%, transparent); color: var(--crit); }
+  .warning .lvl-ic { background: color-mix(in srgb, var(--warn) 20%, transparent); color: color-mix(in srgb, var(--warn) 70%, var(--ink)); }
+  .info .lvl-ic { background: var(--sunken); color: var(--ink-2); }
+  .critical .lvlword { color: var(--crit); }
+  .warning .lvlword { color: color-mix(in srgb, var(--warn) 70%, var(--ink)); }
+  .info .lvlword { color: var(--ink-3); }
+
+  /* ------------------------------------------------------------------ tables */
+  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 18px 0; }
+  .search { position: relative; display: inline-flex; align-items: center; }
+  .search .ico { position: absolute; left: 10px; color: var(--ink-3); pointer-events: none; }
+  .search input { padding: 7px 10px 7px 32px; border-radius: 8px; min-width: 300px; border: 1px solid var(--line-2);
+                  background: var(--surface-2); font-size: 13px; }
+  .search input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .kbd { font-family: var(--mono); font-size: 11px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--ink-3); }
+  .tablewrap { overflow: auto; margin-top: 12px; border-top: 1px solid var(--line); scrollbar-color: var(--line-2) transparent; scrollbar-width: thin; }
+  .tablewrap.tall { max-height: calc(100vh - 230px); min-height: 240px; }
+  .tablewrap.short { max-height: 330px; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--ink-3); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em;
+       position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 9px 10px; border-bottom: 1px solid var(--line);
+       white-space: nowrap; user-select: none; }
+  th.sortable { cursor: pointer; }
+  th.sortable:hover { color: var(--ink); }
+  th[aria-sort="ascending"]::after { content: " ▲"; color: var(--accent); }
+  th[aria-sort="descending"]::after { content: " ▼"; color: var(--accent); }
+  th:first-child, td:first-child { padding-left: 18px; }
+  th:last-child, td:last-child { padding-right: 18px; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: var(--hover); }
+  tbody tr.click { cursor: pointer; }
+  [data-addr] { cursor: pointer; }
+  .host { display: inline-flex; align-items: center; gap: 8px; max-width: 340px; vertical-align: middle; }
+  .host .ico { color: var(--ink-3); }
+  .host.me .ico, .host.me .nm { color: var(--me); }
+  .host .txt { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+  .host .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+  .host .nm.guess { font-weight: 400; font-style: italic; }
+  .host .ad { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
+  [data-addr]:hover .nm, [data-addr]:hover .ad:first-child { color: var(--accent); }
+  .cc { font-size: 10.5px; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px;
+        font-weight: 500; font-variant-numeric: tabular-nums; }
+  .proto { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+  .proto i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .tags { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .tag { font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: var(--sunken); color: var(--ink); }
+  .note { color: var(--ink-2); max-width: 460px; overflow: hidden; text-overflow: ellipsis; }
+  #hosts .note, #hosts .clip { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+  #hosts .host { max-width: 260px; }
+  .minibar { display: inline-block; width: 56px; height: 5px; border-radius: 3px; background: var(--sunken); vertical-align: middle;
+             margin-right: 8px; overflow: hidden; }
+  .minibar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .dir { color: var(--ink-3); font-size: 12px; }
+
+  /* ------------------------------------------------------------------ drawer */
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); z-index: 25; background: var(--surface);
+            border-left: 1px solid var(--line); box-shadow: var(--shadow-lg); transform: translateX(105%);
+            transition: transform .22s ease; display: flex; flex-direction: column; }
+  .drawer.open { transform: none; }
+  .dr-head { display: flex; gap: 14px; align-items: flex-start; padding: 20px 20px 16px; border-bottom: 1px solid var(--line); }
+  .dr-ic { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; flex: none; color: #fff; background: var(--lan); }
+  .dr-ic .ico { width: 24px; height: 24px; }
+  .dr-title { min-width: 0; flex: 1; }
+  .dr-title h2 { margin: 0; font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+  .dr-title div { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
+  .dr-body { overflow: auto; padding: 4px 20px 28px; flex: 1; scrollbar-color: var(--line-2) transparent; scrollbar-width: thin; }
+  .dr-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  .dr-sec { padding-top: 18px; }
+  .dr-sec h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); margin: 0 0 8px; font-weight: 600; }
+  .stats3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stats3 div { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .stats3 small { display: block; color: var(--ink-3); font-size: 11.5px; }
+  .stats3 b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .info-grid { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 7px 14px; font-size: 13px; margin: 0; }
+  .info-grid dt { color: var(--ink-3); }
+  .info-grid dd { margin: 0; overflow-wrap: anywhere; }
+  .rename { display: flex; gap: 8px; }
+  .rename input { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface-2); }
+  .rename input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .help { font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+  .peers { display: flex; flex-wrap: wrap; gap: 6px; }
+  .peer { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 9px; border-radius: 8px;
+          background: var(--surface-2); border: 1px solid var(--line); font-size: 12.5px; cursor: pointer; }
+  .peer:hover { border-color: var(--accent); }
+  .peer .ico { width: 14px; height: 14px; color: var(--ink-3); }
+  .peer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .peer small { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .explain { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); margin-top: 12px; color: var(--ink); }
+
+  /* ------------------------------------------------------------------ dialogs, tooltip, toasts */
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--surface); color: var(--ink);
+           box-shadow: var(--shadow-lg); max-width: calc(100vw - 32px); }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  .dlg-h { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .dlg-h h2 { font-size: 15px; margin: 0; font-weight: 650; }
+  .dlg-b { padding: 16px 20px; }
+  .dlg-f { display: flex; justify-content: flex-end; gap: 8px; padding: 0 20px 18px; }
+  #cf { width: 460px; }
+  #cf p { margin: 0 0 8px; color: var(--ink-2); white-space: pre-line; }
+  #pk { width: min(1040px, 100%); }
+  #pk .dlg-b { max-height: calc(100vh - 160px); overflow: auto; }
+  #pk h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; margin: 18px 0 6px; color: var(--ink-3); font-weight: 600; }
+  #pk pre { margin: 0; padding: 12px 14px; background: var(--sunken); border: 1px solid var(--line); border-radius: 10px;
+            font: 12px/1.5 var(--mono); overflow: auto; max-height: 340px; white-space: pre-wrap; word-break: break-all; }
+  .tip { position: fixed; pointer-events: none; z-index: 50; background: var(--surface); color: var(--ink);
+         border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-size: 12px;
+         box-shadow: var(--shadow-lg); display: none; max-width: 380px; }
+  .tip strong { font-size: 14px; display: block; }
+  .tip .muted { color: var(--ink-2); }
+  .toasts { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 60; display: grid; gap: 8px; }
+  .toast { background: var(--ink); color: var(--page); padding: 10px 16px; border-radius: 10px; font-size: 13px;
+           box-shadow: var(--shadow-lg); animation: up .2s ease; }
+  .toast.err { background: var(--crit); color: #fff; }
+  @keyframes up { from { transform: translateY(8px); opacity: 0; } }
+
+  /* ------------------------------------------------------------------ narrow screens */
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 10px 12px; }
+    .brand { padding: 0 10px 0 4px; }
+    .navlabel, .side .grow, .sysinfo, .brand span { display: none; }
+    .opts { border-top: 0; display: flex; flex-wrap: wrap; width: 100%; padding: 6px 4px 0; }
+    .topbar { position: static; padding: 12px 16px; }
+    main { padding: 16px; }
+    .search input { min-width: 200px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ================================================================ sidebar -->
+<aside class="side">
+  <div class="brand">
+    <div class="logo" id="logo"></div>
+    <div><b>Wiretap</b><span>who talks to whom</span></div>
+  </div>
+  <div class="navlabel">Monitor</div>
+  <a class="nav" href="#overview" data-page="overview"><span data-ic="grid"></span>Overview</a>
+  <a class="nav" href="#alerts" data-page="alerts"><span data-ic="bell"></span>Alerts<span class="badge" id="b-alerts"></span></a>
+  <div class="navlabel">Explore</div>
+  <a class="nav" href="#devices" data-page="devices"><span data-ic="devices"></span>Devices<span class="badge" id="b-devices"></span></a>
+  <a class="nav" href="#conversations" data-page="conversations"><span data-ic="swap"></span>Conversations<span class="badge" id="b-convs"></span></a>
+  <a class="nav" href="#sites" data-page="sites"><span data-ic="globe"></span>Sites visited<span class="badge" id="b-sites"></span></a>
+  <a class="nav" href="#packets" data-page="packets"><span data-ic="list"></span>Live packets</a>
+  <div class="grow"></div>
+  <div class="opts">
+    <label class="switch" title="A phone has an IPv4 and several IPv6 addresses, and a big website uses many server IPs. Merged, each shows up once.">
+      <input type="checkbox" id="merge" checked><span>Merge addresses<small>One entry per device / site</small></span></label>
+    <label class="switch" id="noise-label" title="Devices announcing and looking for each other on the LAN: mDNS (5353), NetBIOS (137/138), SSDP (1900), LLMNR (5355), WS-Discovery (3702), and DHCP (67/68) when broadcast. Still recorded, and still used to learn device names.">
+      <input type="checkbox" id="noise" checked><span>Hide broadcast noise<small id="m-noise">Discovery chatter on the LAN</small></span></label>
+    <div class="theme" id="theme" role="group" aria-label="Theme">
+      <button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button>
+    </div>
+  </div>
+  <dl class="sysinfo">
+    <dt>Interface</dt><dd id="m-iface">–</dd>
+    <dt>Filter</dt><dd id="m-filter">none</dd>
+    <dt>Running</dt><dd id="m-uptime">–</dd>
+  </dl>
+  <div class="notice" id="m-ipdb"></div>
+</aside>
+
+<!-- ================================================================ content -->
+<div class="content">
+  <header class="topbar">
+    <div>
+      <h1 id="page-title">Overview</h1>
+      <div class="desc" id="page-desc"></div>
+    </div>
+    <span class="focus hidden" id="focus"><span data-ic="target"></span><span id="focus-text"></span>
+      <button id="focus-clear" title="Stop filtering by this device" aria-label="Clear device filter"></button></span>
+    <span class="spacer"></span>
+    <span class="pill"><span class="dot stopped" id="s-dot"></span><span id="s-text">Connecting…</span></span>
+    <button class="btn" id="pause" title="Freeze the screen; capturing continues in the background (P)"></button>
+    <button class="btn hidden" id="capbtn"></button>
+    <details class="menu" id="more">
+      <summary class="btn icon" title="More actions" aria-label="More actions"><span data-ic="more"></span></summary>
+      <div class="menu-pop">
+        <a id="dl" href="/capture.pcap" class="hidden"><span data-ic="download"></span><span>Download pcap<small id="dl-name"></small></span></a>
+        <button id="clearbtn"><span data-ic="refresh"></span><span>Clear &amp; restart<small>Forget collected data, start a fresh recording</small></span></button>
+        <hr>
+        <button id="quitbtn" class="danger"><span data-ic="power"></span><span>Quit Wiretap<small>Stop capturing and close the program</small></span></button>
+      </div>
+    </details>
+  </header>
+
+  <main>
+    <!-- ======================================================== overview -->
+    <section class="page" id="p-overview">
+      <div class="tiles">
+        <div class="tile"><div class="label"><span data-ic="activity"></span>Throughput</div><div class="value" id="t-bps">0 B/s</div>
+          <div class="hint">average of last 5 s</div><svg class="spark" id="sp-bps"></svg></div>
+        <div class="tile"><div class="label"><span data-ic="zap"></span>Packets / s</div><div class="value" id="t-pps">0</div>
+          <div class="hint">average of last 5 s</div><svg class="spark" id="sp-pps"></svg></div>
+        <div class="tile"><div class="label"><span data-ic="database"></span>Captured</div><div class="value" id="t-bytes">0 B</div>
+          <div class="hint" id="t-packets">0 packets</div></div>
+        <div class="tile click" data-go="devices"><div class="label"><span data-ic="devices"></span>Devices &amp; servers</div><div class="value" id="t-hosts">0</div>
+          <div class="hint" id="t-addrs">0 addresses</div></div>
+        <div class="tile click" data-go="conversations"><div class="label"><span data-ic="swap"></span>Conversations</div><div class="value" id="t-convs">0</div>
+          <div class="hint" id="t-sites">0 sites seen</div></div>
+        <div class="tile click" data-go="alerts"><div class="label"><span data-ic="bell"></span>Alerts</div><div class="value" id="t-alerts">0</div>
+          <div class="hint" id="t-alerts-sub">critical · warning</div></div>
+      </div>
+
+      <div class="grid-main">
+        <div class="card mapcard" id="mapcard">
+          <div class="card-h">
+            <h2>Who talks to whom</h2><span class="sub">Top 60 by traffic · line width = bytes · click to focus, drag to move</span>
+            <span class="spacer"></span>
+            <button class="btn ghost sm" id="map-reset" title="Un-pin dragged nodes and lay the map out again"><span data-ic="refresh"></span>Re-layout</button>
+            <button class="btn ghost sm" id="map-full" title="Full screen map"><span data-ic="expand"></span><span>Expand</span></button>
+          </div>
+          <div class="card-b flush"><svg id="graph" role="img" aria-label="Network map"></svg></div>
+          <div class="map-empty" id="map-empty">Waiting for traffic…</div>
+          <div class="legend">
+            <span><i style="background:var(--tcp)"></i>TCP</span>
+            <span><i style="background:var(--udp)"></i>UDP</span>
+            <span><i style="background:var(--other)"></i>Other (ICMP, ARP…)</span>
+            <span><i class="c" style="background:var(--me)"></i>This machine</span>
+            <span><i class="c" style="background:var(--lan)"></i>Local network</span>
+            <span><i class="c" style="background:var(--net)"></i>Internet</span>
+          </div>
+        </div>
+        <div class="stack">
+          <div class="card">
+            <div class="card-h"><h2>Traffic</h2><span class="sub">last 2 minutes</span><span class="spacer"></span>
+              <span class="seg" id="rate-metric"><button data-m="1" class="on">Packets/s</button><button data-m="2">Bytes/s</button></span></div>
+            <div class="card-b"><svg id="rate"></svg></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2>Latest alerts</h2><span class="spacer"></span><button class="link" data-go="alerts">View all →</button></div>
+            <div class="card-b flush"><ul class="alerts" id="alerts-mini"></ul></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-h"><h2>Top devices</h2><span class="sub">by data sent + received</span><span class="spacer"></span><button class="link" data-go="devices">All →</button></div>
+          <div class="card-b flush"><ul class="rank" id="top-devices"></ul></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Top sites</h2><span class="sub">by lookups</span><span class="spacer"></span><button class="link" data-go="sites">All →</button></div>
+          <div class="card-b flush"><ul class="rank" id="top-sites"></ul></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Programs on this machine</h2></div>
+          <div class="card-h" style="padding-top:2px"><span class="sub" id="prog-sub">Which program owns each connection of this computer.</span></div>
+          <div class="tablewrap short">
+            <table><thead><tr><th>Program</th><th>Talks to</th><th class="num">Conns</th><th class="num">Data</th><th class="num">Last</th></tr></thead>
+            <tbody id="programs"></tbody></table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== alerts -->
+    <section class="page" id="p-alerts">
+      <div class="card">
+        <div class="toolbar">
+          <span class="seg" id="alert-filter">
+            <button data-l="all" class="on">All</button><button data-l="critical">Critical</button>
+            <button data-l="warning">Warning</button><button data-l="info">Info</button>
+          </span>
+          <span class="muted" id="alert-count" style="font-size:12.5px"></span>
+        </div>
+        <div class="tablewrap tall"><ul class="alerts" id="alerts"></ul></div>
+      </div>
+    </section>
+
+    <!-- ======================================================== devices -->
+    <section class="page" id="p-devices">
+      <div class="card">
+        <div class="toolbar">
+          <label class="search"><span data-ic="search"></span><input type="search" id="hq" placeholder="Search name, address, vendor, owner, MAC…"></label>
+          <span class="seg" id="host-scope"><button data-s="all" class="on">All</button><button data-s="lan">Local network</button><button data-s="internet">Internet</button></span>
+          <span class="spacer"></span><span class="faint" style="font-size:12px">Click a device for details and to rename it</span>
+        </div>
+        <div class="tablewrap tall">
+          <table><thead><tr id="hosts-head">
+            <th data-k="name">Device</th><th data-k="type">Type</th><th data-k="org">Owner / network</th><th data-k="country">Country</th>
+            <th data-k="vendor">Vendor</th><th data-k="mac">MAC</th><th data-k="bs" class="num">Sent</th><th data-k="br" class="num">Received</th>
+            <th data-k="total">Share</th><th data-k="last" class="num">Last seen</th>
+          </tr></thead><tbody id="hosts"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== conversations -->
+    <section class="page" id="p-conversations">
+      <div class="card">
+        <div class="toolbar">
+          <label class="search"><span data-ic="search"></span><input type="search" id="q" placeholder="Filter by IP, hostname, protocol, service, program or site…"></label>
+          <span class="faint" style="font-size:12px" id="conv-count"></span>
+        </div>
+        <div class="tablewrap tall">
+          <table><thead><tr id="conv-head">
+            <th data-k="a">Host A</th><th data-k="b">Host B</th><th data-k="proto">Proto</th><th data-k="service">Service</th>
+            <th>Program</th><th>Site</th><th data-k="a_to_b" class="num">Pkts A→B</th><th data-k="b_to_a" class="num">Pkts B→A</th>
+            <th data-k="bytes" class="num">Bytes</th><th data-k="last" class="num">Last seen</th>
+          </tr></thead><tbody id="convs"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== sites -->
+    <section class="page" id="p-sites">
+      <div class="card">
+        <div class="toolbar">
+          <label class="search"><span data-ic="search"></span><input type="search" id="dq" placeholder="Filter sites or devices…"></label>
+          <span class="faint" style="font-size:12px">Names come from DNS lookups, the TLS handshake (SNI) and plain HTTP. Pages themselves stay encrypted.</span>
+        </div>
+        <div class="tablewrap tall">
+          <table><thead><tr id="dom-head"><th data-k="device">Device</th><th data-k="domain">Site</th><th>Seen via</th>
+            <th data-k="hits" class="num">Hits</th><th data-k="last" class="num">Last seen</th></tr></thead>
+          <tbody id="domains"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== packets -->
+    <section class="page" id="p-packets">
+      <div class="card">
+        <div class="toolbar">
+          <span class="muted" style="font-size:12.5px">The last 60 packets. Click one to inspect it; pause the view to freeze the list.</span>
+        </div>
+        <div class="tablewrap tall">
+          <table><thead><tr><th>Time</th><th>Source</th><th>Destination</th><th>Proto</th><th>Info</th><th class="num">Len</th></tr></thead>
+          <tbody id="recent"></tbody></table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+
+<!-- ================================================================ device drawer -->
+<aside class="drawer" id="drawer" aria-labelledby="dr-name" aria-hidden="true">
+  <div class="dr-head">
+    <div class="dr-ic" id="dr-ic"></div>
+    <div class="dr-title"><h2 id="dr-name">Device</h2><div id="dr-sub"></div></div>
+    <button class="btn ghost icon" id="dr-close" title="Close (Esc)" aria-label="Close"></button>
+  </div>
+  <div class="dr-actions">
+    <button class="btn sm" id="dr-focus"></button>
+  </div>
+  <div class="dr-body" id="dr-body"></div>
+</aside>
+
+<!-- ================================================================ dialogs -->
+<dialog id="cf">
+  <form method="dialog">
+    <div class="dlg-h"><h2 id="cf-title">Are you sure?</h2></div>
+    <div class="dlg-b"><p id="cf-body"></p></div>
+    <div class="dlg-f"><button class="btn" value="no">Cancel</button><button class="btn primary" id="cf-ok" value="yes">OK</button></div>
+  </form>
+</dialog>
+
+<dialog id="pk" aria-labelledby="pk-title">
+  <div class="dlg-h"><h2 id="pk-title">Packet</h2><span class="spacer"></span>
+    <button class="btn ghost icon" id="pk-close" title="Close (Esc)" aria-label="Close"></button></div>
+  <div class="dlg-b">
+    <div class="mono muted" id="pk-summary"></div>
+    <div id="pk-explain"></div>
+    <div id="pk-payload-wrap"><h3 id="pk-payload-title">Payload as text</h3><pre id="pk-payload"></pre></div>
+    <h3>Decoded layers</h3><pre id="pk-layers"></pre>
+    <h3>Raw bytes (hex)</h3><pre id="pk-hex"></pre>
+  </div>
+</dialog>
+
+<div class="tip" id="tip"></div>
+<div class="toasts" id="toasts"></div>
+
+<script>
+"use strict";
+// NOTE: hostnames come from DNS traffic on the wire, i.e. untrusted input.
+// Everything is inserted with textContent, never innerHTML.
+
+const $ = id => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+let state = null, paused = false, selected = null, closed = false, page = "overview", drawerAddr = null;
+
+function el(tag, props = {}, ...children) {
+  const e = tag.startsWith("svg:") ? document.createElementNS(SVGNS, tag.slice(4)) : document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null) continue;
+    if (k === "class") e.setAttribute("class", v);
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null && c !== false) e.append(c);
+  return e;
+}
+
+function fmtBytes(n) {
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return i === 0 ? `${Math.round(n)} B` : `${n.toFixed(n < 10 ? 1 : 0)} ${u[i]}`;
+}
+const fmtNum = n => n.toLocaleString();
+function ago(ts) {
+  const d = Math.max(0, (state ? state.now : Date.now() / 1000) - ts);
+  if (d < 60) return `${Math.round(d)}s ago`;
+  if (d < 3600) return `${Math.round(d / 60)}m ago`;
+  if (d < 86400) return `${(d / 3600).toFixed(1)}h ago`;
+  return `${(d / 86400).toFixed(1)}d ago`;
+}
+const clock = ts => new Date(ts * 1000).toLocaleTimeString([], { hour12: false });
+function protoColor(p) {
+  if (p === "TCP") return "var(--tcp)";
+  if (p === "UDP") return "var(--udp)";
+  return "var(--other)";
+}
+// Don't redraw a table under the user's text selection (they are probably copying an address).
+function selecting(node) {
+  const s = getSelection();
+  return s && !s.isCollapsed && node.contains(s.anchorNode);
+}
+
+// ---------------------------------------------------------------- icons (24×24 strokes, currentColor)
+const ICON_PATHS = {
+  // device types
+  router: "M3 13h18v7H3z M7 13V7 M17 13V7 M7 16.5h.01 M11 16.5h.01",
+  network: "M3 4h18v7H3z M3 13h18v7H3z M7 7.5h.01 M7 16.5h.01",
+  phone: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M11 18h2",
+  tablet: "M5 2h14a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M11 18h2",
+  laptop: "M4 5h16v10H4z M2 19h20",
+  computer: "M3 4h18v12H3z M8 20h8 M12 16v4",
+  printer: "M6 9V2h12v7 M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2 M6 14h12v8H6z",
+  tv: "M2 7h20v13H2z M17 2l-5 5-5-5",
+  speaker: "M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M12 10a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 6h.01",
+  camera: "M23 7l-7 5 7 5V7z M1 5h15v14H1z",
+  console: "M6 12h4 M8 10v4 M15 13h.01 M18 11h.01 M7 6h10a5 5 0 0 1 5 5v3a4 4 0 0 1-7 2.6L14 15h-4l-1 1.6A4 4 0 0 1 2 14v-3a5 5 0 0 1 5-5z",
+  nas: "M2 3h20v8H2z M2 13h20v8H2z M6 7h.01 M6 17h.01",
+  raspberry: "M7 7h10v10H7z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3",
+  iot: "M9 18h6 M10 22h4 M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2z",
+  internet: "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z M2 12h20 M12 2a15 15 0 0 1 4 10a15 15 0 0 1-4 10a15 15 0 0 1-4-10a15 15 0 0 1 4-10z",
+  multicast: "M4.9 19.1a10 10 0 0 1 0-14.2 M7.8 16.2a6 6 0 0 1 0-8.4 M16.2 7.8a6 6 0 0 1 0 8.4 M19.1 4.9a10 10 0 0 1 0 14.2 M12 12h.01",
+  unknown: "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01",
+  // interface
+  grid: "M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.7 21a2 2 0 0 1-3.4 0",
+  devices: "M4 6V4h16v12 M2 8h10v12H2z M15 20h7 M6 17h2",
+  swap: "M17 3l4 4-4 4 M21 7H8 M7 21l-4-4 4-4 M3 17h13",
+  globe: "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z M2 12h20 M12 2a15 15 0 0 1 4 10a15 15 0 0 1-4 10a15 15 0 0 1-4-10a15 15 0 0 1 4-10z",
+  list: "M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01",
+  search: "M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16z M21 21l-4.3-4.3",
+  more: "M12 5h.01 M12 12h.01 M12 19h.01",
+  download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3",
+  refresh: "M21 12a9 9 0 1 1-3-6.7L21 8 M21 3v5h-5",
+  power: "M18.4 6.6a9 9 0 1 1-12.8 0 M12 2v10",
+  pause: "M6 4h4v16H6z M14 4h4v16h-4z",
+  play: "M6 4l14 8-14 8z",
+  stop: "M6 6h12v12H6z",
+  rec: "M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z",
+  x: "M18 6L6 18 M6 6l12 12",
+  expand: "M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7",
+  shrink: "M4 14h6v6 M20 10h-6V4 M14 10l7-7 M3 21l7-7",
+  target: "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12z M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z",
+  activity: "M22 12h-4l-3 9L9 3l-3 9H2",
+  zap: "M13 2L3 14h9l-1 8 10-12h-9l1-8z",
+  database: "M12 2c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3z M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+  share: "M5 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M19 2.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M19 16.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M7.3 11L16.7 6 M7.3 13l9.4 5",
+};
+function icon(type, attrs = {}) {
+  const svg = el("svg:svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2,
+                              "stroke-linecap": "round", "stroke-linejoin": "round", class: "ico", "aria-hidden": "true", ...attrs });
+  svg.append(el("svg:path", { d: ICON_PATHS[type] || ICON_PATHS.unknown }));
+  return svg;
+}
+document.querySelectorAll("[data-ic]").forEach(s => s.replaceWith(icon(s.dataset.ic)));
+$("logo").append(icon("share"));
+$("focus-clear").append(icon("x", { style: "width:13px;height:13px" }));
+$("dr-close").append(icon("x"));
+$("pk-close").append(icon("x"));
+
+let regionNames = null;
+try { regionNames = new Intl.DisplayNames(["en"], { type: "region" }); } catch (e) {}
+const countryName = cc => { try { return cc && regionNames ? regionNames.of(cc) : cc; } catch (e) { return cc; } };
+
+// ---------------------------------------------------------------- tooltip + toasts + confirm
+const tip = $("tip");
+function showTip(ev, lines) {
+  tip.replaceChildren(...lines);
+  tip.style.display = "block";
+  const r = tip.getBoundingClientRect();
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => tip.style.display = "none";
+
+function toast(msg, err = false) {
+  const t = el("div", { class: "toast" + (err ? " err" : ""), role: "status", text: msg });
+  $("toasts").append(t);
+  setTimeout(() => t.remove(), err ? 6000 : 3000);
+}
+function confirmBox(title, body, ok = "OK", danger = false) {
+  return new Promise(resolve => {
+    const d = $("cf");
+    $("cf-title").textContent = title;
+    $("cf-body").textContent = body;
+    $("cf-ok").textContent = ok;
+    $("cf-ok").className = "btn " + (danger ? "rec" : "primary");
+    d.returnValue = "";
+    d.addEventListener("close", () => resolve(d.returnValue === "yes"), { once: true });
+    d.showModal();
+    $("cf-ok").focus();
+  });
+}
+
+// ---------------------------------------------------------------- pages / routing
+const PAGES = {
+  overview: ["Overview", "Live picture of who talks to whom on your network"],
+  alerts: ["Alerts", "New devices, possible ARP spoofing, unencrypted logins, other DNS servers, plain HTTP"],
+  devices: ["Devices", "Every device and server seen, with what it probably is and who owns it"],
+  conversations: ["Conversations", "Traffic between two hosts, per protocol and service"],
+  sites: ["Sites visited", "Which device looked up or connected to which site"],
+  packets: ["Live packets", "The newest packets on the wire"],
+};
+function go(p) {
+  if (!PAGES[p]) p = "overview";
+  page = p;
+  if (location.hash !== "#" + p) history.replaceState(null, "", "#" + p);
+  document.querySelectorAll(".page").forEach(s => s.classList.toggle("on", s.id === "p-" + p));
+  document.querySelectorAll(".nav").forEach(a => {
+    a.classList.toggle("on", a.dataset.page === p);
+    if (a.dataset.page === p) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  $("page-title").textContent = PAGES[p][0];
+  $("page-desc").textContent = PAGES[p][1];
+  if (state) render();
+}
+addEventListener("hashchange", () => go(location.hash.slice(1)));
+document.addEventListener("click", ev => {
+  const g = ev.target.closest("[data-go]");
+  if (g) go(g.dataset.go);
+});
+
+// ---------------------------------------------------------------- polling
+const stateUrl = () => "/api/state?merge=" + ($("merge").checked ? "1" : "0") + "&noise=" + ($("noise").checked ? "0" : "1");
+async function poll() {
+  if (closed) return;
+  if (!paused) {
+    try {
+      const r = await fetch(stateUrl(), { cache: "no-store" });
+      state = await r.json();
+      showCapture();
+      render();
+    } catch (e) {
+      setStatus("Disconnected — is webdash.py still running?", "down");
+    }
+  }
+  setTimeout(poll, 1000);
+}
+async function refreshNow() {
+  try {
+    const r = await fetch(stateUrl(), { cache: "no-store" });
+    state = await r.json(); showCapture(); render();
+  } catch (e) {}
+}
+function setStatus(text, cls) {
+  $("s-text").textContent = text;
+  $("s-dot").className = "dot " + cls;
+}
+function setPauseBtn() {
+  const b = $("pause");
+  b.replaceChildren(icon(paused ? "play" : "pause"), paused ? "Resume view" : "Pause view");
+  b.classList.toggle("on", paused);
+}
+// Status shows both things: is the capture running, and is the screen frozen.
+function showCapture() {
+  const c = (state && state.capture) || {};
+  const capbtn = $("capbtn");
+  if (!c.live) {
+    setStatus(paused ? "Paused view · saved file" : "Loaded from file", paused ? "paused" : "");
+    capbtn.classList.add("hidden");
+    return;
+  }
+  capbtn.classList.remove("hidden");
+  capbtn.disabled = false;
+  if (c.running) {
+    capbtn.replaceChildren(icon("stop"), "Stop");
+    capbtn.className = "btn danger";
+    capbtn.title = "Stop capturing. The data stays on screen and the pcap file is closed.";
+  } else {
+    capbtn.replaceChildren(icon("rec"), "Start recording");
+    capbtn.className = "btn rec";
+    capbtn.title = "Start capturing again (into a new pcap file). Existing data is kept; use Clear & restart to start from zero.";
+  }
+  const what = c.running ? (c.recording ? "Recording" : "Capturing (not saved)") : "Stopped";
+  setStatus((paused ? "Paused view · " : "") + what + (c.error ? " — " + c.error : ""),
+            paused ? "paused" : c.running ? "rec" : c.error ? "down" : "stopped");
+}
+function togglePause() {
+  paused = !paused;
+  setPauseBtn();
+  showCapture();
+}
+$("pause").onclick = togglePause;
+setPauseBtn();
+
+async function captureAction(action) {
+  const btns = [$("capbtn"), $("clearbtn")];
+  btns.forEach(b => b.disabled = true);
+  try {
+    const r = await fetch("/api/capture", { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ action }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) toast(d.error || "That didn't work.", true);
+    else toast(action === "stop" ? "Capture stopped." : action === "start" ? "Recording started." : "Cleared. Starting fresh.");
+  } catch (e) {
+    toast("The dashboard server is not reachable.", true);
+  }
+  btns.forEach(b => b.disabled = false);
+  if (action === "clear") {
+    selected = null; closeDrawer(); updateFocus();
+    graph.nodes.forEach(n => n.g.remove()); graph.nodes.clear(); graph.edges = []; graph.gEdges.replaceChildren();
+  }
+  paused = false; setPauseBtn();
+  await refreshNow();
+}
+$("capbtn").onclick = () => captureAction(state && state.capture && state.capture.running ? "stop" : "start");
+$("clearbtn").onclick = async () => {
+  $("more").open = false;
+  const c = (state && state.capture) || {};
+  const msg = "Devices, conversations, sites, alerts and packets are forgotten and collection starts over." +
+    (c.pcap ? `\n\nThe recording so far stays saved as ${c.pcap}.` : "") +
+    (c.running ? " Capturing continues into a new file." : "") +
+    "\n\nYour own device names are kept.";
+  if (await confirmBox("Clear everything and restart?", msg, "Clear & restart", true)) captureAction("clear");
+};
+$("quitbtn").onclick = async () => {
+  $("more").open = false;
+  if (!await confirmBox("Quit Wiretap?", "Capturing stops and the recording is saved.\n\nStart it again from the app menu (Wiretap).", "Quit", true)) return;
+  try {
+    await fetch("/api/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quit" }) });
+  } catch (e) {}
+  closed = true;
+  setStatus("Closed — start it again from the app menu. You can close this tab.", "stopped");
+  for (const id of ["capbtn", "clearbtn", "pause", "quitbtn"]) $(id).disabled = true;
+};
+// close the "more" menu when clicking elsewhere
+document.addEventListener("pointerdown", ev => { if ($("more").open && !$("more").contains(ev.target)) $("more").open = false; });
+
+// view options, persisted
+{
+  const saved = localStorage.getItem("hideNoise");
+  if (saved !== null) $("noise").checked = saved === "1";
+  $("noise").onchange = () => { localStorage.setItem("hideNoise", $("noise").checked ? "1" : "0"); refreshNow(); };
+  const m = localStorage.getItem("merge");
+  if (m !== null) $("merge").checked = m === "1";
+  $("merge").onchange = () => { localStorage.setItem("merge", $("merge").checked ? "1" : "0"); refreshNow(); };
+  const setTheme = t => {
+    document.documentElement.dataset.theme = t;
+    localStorage.setItem("theme", t);
+    document.querySelectorAll("#theme button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+    if (state) render();
+  };
+  document.querySelectorAll("#theme button").forEach(b => b.onclick = () => setTheme(b.dataset.t));
+  setTheme(localStorage.getItem("theme") || "auto");
+}
+
+// ---------------------------------------------------------------- names
+const hostIndex = new Map();
+const isMe = a => state && state.my_addrs.includes(a);
+const resolve = a => (a && state && state.aliases && state.aliases[a]) || a;
+
+// Name shown for a host: its name, else "<Vendor> device", else the network owner, else nothing.
+function friendly(addr) {
+  const h = hostIndex.get(addr);
+  if (h && h.name) return h.name;
+  if (h && h.vendor) return `${h.vendor} device`;
+  if (h && h.org && h.type === "internet") return h.org;
+  return "";
+}
+const label = addr => {
+  const h = hostIndex.get(addr);
+  if (h && h.name) return h.name;
+  if (h && h.vendor) return `${h.vendor} (${addr})`;
+  if (h && h.org && h.type === "internet") return `${h.org} (${addr})`;
+  return addr;
+};
+const SRC_TEXT = { known: "special address", custom: "your name", dhcp: "DHCP", mdns: "mDNS", netbios: "NetBIOS",
+                   "rdns-lan": "router DNS", dns: "DNS answer", rdns: "reverse DNS", sni: "TLS handshake", http: "HTTP" };
+function nodeColor(addr) {
+  if (isMe(addr)) return "var(--me)";
+  const h = hostIndex.get(addr);
+  return h && (h.type === "internet" || h.type === "multicast") ? "var(--net)" : "var(--lan)";
+}
+
+// A host as a two-line chip: icon, friendly name (or address), address underneath.
+function hostChip(addr, clickable = true) {
+  const h = hostIndex.get(addr), f = friendly(addr), me = isMe(addr);
+  const wrap = el("span", { class: "host" + (me ? " me" : ""), "data-addr": clickable ? addr : null,
+                            title: h && h.type_label ? h.type_label : null });
+  wrap.append(icon(h ? h.type : "unknown"));
+  const txt = el("span", { class: "txt" });
+  if (f) txt.append(el("span", { class: h && h.name ? "nm" : "nm guess", text: f + (me ? " (me)" : "") }),
+                    el("span", { class: "ad", text: addr }));
+  else txt.append(el("span", { class: "nm", text: addr + (me ? " (me)" : "") }));
+  wrap.append(txt);
+  if (h && h.country && h.type === "internet") wrap.append(el("span", { class: "cc", title: countryName(h.country), text: h.country }));
+  if (h && h.n_addrs > 1) wrap.append(el("span", { class: "cc", title: (h.addrs || []).join("\n"), text: `+${h.n_addrs - 1}` }));
+  return wrap;
+}
+const tags = list => el("span", { class: "tags" }, ...(list || []).map(t => el("span", { class: "tag", text: t })));
+const protoCell = p => el("td", {}, el("span", { class: "proto" }, el("i", { style: `background:${protoColor(p)}` }), p));
+
+async function saveName(addr, name) {
+  const h = hostIndex.get(addr) || { addr };
+  const r = await fetch("/api/name", { method: "POST", headers: { "Content-Type": "application/json" },
+                                       body: JSON.stringify({ key: h.mac || addr, name }) });
+  if (!r.ok) { toast("Could not save the name: " + (await r.text()), true); return false; }
+  toast(name ? `Saved as “${name}”.` : "Your name was removed.");
+  await refreshNow();
+  return true;
+}
+
+// ---------------------------------------------------------------- sorting
+const sorts = { convs: { k: "bytes", d: -1 }, hosts: { k: "total", d: -1 }, domains: { k: "last", d: -1 } };
+const TEXT_KEYS = new Set(["a", "b", "proto", "service", "name", "type", "org", "country", "vendor", "mac", "device", "domain"]);
+function setupSort(key, headId, rerender) {
+  const ths = [...document.querySelectorAll(`#${headId} th[data-k]`)];
+  const paint = () => ths.forEach(th => th.setAttribute("aria-sort", th.dataset.k === sorts[key].k ? (sorts[key].d > 0 ? "ascending" : "descending") : "none"));
+  for (const th of ths) {
+    th.classList.add("sortable"); th.tabIndex = 0;
+    const flip = () => {
+      const s = sorts[key];
+      if (s.k === th.dataset.k) s.d = -s.d; else { s.k = th.dataset.k; s.d = TEXT_KEYS.has(s.k) ? 1 : -1; }
+      paint(); if (state) rerender();
+    };
+    th.onclick = flip;
+    th.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+  }
+  paint();
+}
+function sortRows(rows, key, get) {
+  const { k, d } = sorts[key];
+  return rows.sort((x, y) => {
+    const a = get(x, k), b = get(y, k);
+    return (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b))) * d;
+  });
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  hostIndex.clear();
+  for (const h of state.hosts) hostIndex.set(h.addr, h);
+  for (const [alias, primary] of Object.entries(state.aliases || {})) {
+    const h = hostIndex.get(primary);
+    if (h && !hostIndex.has(alias)) hostIndex.set(alias, h);
+  }
+  if (selected && !hostIndex.has(selected)) selected = resolve(selected);
+
+  // sidebar
+  $("m-iface").textContent = state.iface || "–";
+  $("m-iface").title = state.iface || "";
+  $("m-filter").textContent = state.filter || "none";
+  $("m-filter").title = state.filter || "";
+  $("m-noise").textContent = state.noise_packets
+    ? `${fmtNum(state.noise_packets)} packets${state.noise_hidden ? " hidden" : ""}` : "Discovery chatter on the LAN";
+  const up = state.now - state.started;
+  $("m-uptime").textContent = up < 60 ? `${Math.round(up)}s` : up < 3600 ? `${Math.floor(up / 60)}m ${Math.round(up % 60)}s` : `${(up / 3600).toFixed(1)}h`;
+  $("m-ipdb").textContent = state.ipdb === "loading" ? "Loading IP owner data…" :
+                            state.ipdb === "missing" ? "No IP owner data. Run: python3 ipinfo.py --update" : "";
+  const ac = state.alert_counts || {};
+  const ba = $("b-alerts");
+  ba.textContent = ac.critical || ac.warning || "";
+  ba.className = "badge" + (ac.critical ? " crit" : ac.warning ? " warn" : "");
+  ba.title = `${ac.critical || 0} critical, ${ac.warning || 0} warning`;
+  $("b-devices").textContent = fmtNum(state.n_hosts);
+  $("b-convs").textContent = fmtNum(state.n_conversations);
+  $("b-sites").textContent = fmtNum(new Set((state.domains || []).map(r => r.domain)).size);
+  $("dl").classList.toggle("hidden", !state.pcap);
+  $("dl-name").textContent = state.pcap || "";
+  updateFocus();
+
+  if (page === "overview") {
+    renderTiles(); renderRate(); updateGraph(); renderAlerts($("alerts-mini"), 5);
+    renderTopDevices(); renderTopSites(); renderPrograms();
+  } else if (page === "alerts") renderAlerts($("alerts"), 300);
+  else if (page === "devices") renderHosts();
+  else if (page === "conversations") renderConvs();
+  else if (page === "sites") renderDomains();
+  else if (page === "packets") renderRecent();
+  if (drawerAddr) updateDrawerLive();
+}
+
+function renderTiles() {
+  const last5 = state.rate.slice(-5);
+  const pps = last5.length ? last5.reduce((s, r) => s + r[1], 0) / last5.length : 0;
+  const bps = last5.length ? last5.reduce((s, r) => s + r[2], 0) / last5.length : 0;
+  $("t-bps").textContent = fmtBytes(bps) + "/s";
+  $("t-pps").textContent = pps.toFixed(pps < 10 ? 1 : 0);
+  $("t-bytes").textContent = fmtBytes(state.total_bytes);
+  $("t-packets").textContent = fmtNum(state.total_packets) + " packets";
+  $("t-hosts").textContent = fmtNum(state.n_hosts);
+  $("t-addrs").textContent = fmtNum(state.n_addresses) + " addresses";
+  $("t-convs").textContent = fmtNum(state.n_conversations);
+  $("t-sites").textContent = $("b-sites").textContent + " sites seen";
+  const ac = state.alert_counts || {};
+  $("t-alerts").textContent = `${ac.critical || 0} / ${ac.warning || 0}`;
+  $("t-alerts").className = "value" + (ac.critical ? " crit" : "");
+  $("t-alerts-sub").textContent = `critical / warning · ${ac.info || 0} info`;
+  spark($("sp-bps"), state.rate.map(r => r[2]));
+  spark($("sp-pps"), state.rate.map(r => r[1]));
+}
+function spark(svg, vals) {
+  vals = vals.slice(-60);
+  const W = 100, H = 40;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  if (vals.length < 2) { svg.replaceChildren(); return; }
+  const max = Math.max(1, ...vals);
+  const pts = vals.map((v, i) => [(i / (vals.length - 1)) * W, H - 2 - (v / max) * (H - 6)]);
+  const d = "M" + pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L");
+  svg.replaceChildren(
+    el("svg:path", { d: `${d}L${W},${H}L0,${H}Z`, fill: "var(--accent)", opacity: ".10" }),
+    el("svg:path", { d, fill: "none", stroke: "var(--accent)", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke", opacity: ".8" }));
+}
+
+// ---------------------------------------------------------------- focus (filter everything by one device)
+function setFocus(addr) {
+  selected = addr ? resolve(addr) : null;
+  updateFocus();
+  if (state) render();
+  applyGraphHighlight();
+  if (drawerAddr) paintFocusBtn();
+}
+function updateFocus() {
+  $("focus").classList.toggle("hidden", !selected);
+  $("focus-text").textContent = selected ? "Focused on " + label(selected) : "";
+}
+$("focus-clear").onclick = () => setFocus(null);
+
+// ---------------------------------------------------------------- overview widgets
+function renderTopDevices() {
+  const ul = $("top-devices");
+  const rows = state.hosts.slice(0, 8);
+  if (!rows.length) { ul.replaceChildren(el("li", { class: "empty", style: "display:block", text: "No devices yet." })); return; }
+  const max = Math.max(1, ...rows.map(h => h.bs + h.br));
+  ul.replaceChildren(...rows.map(h => el("li", { "data-addr": h.addr },
+    el("span", { class: "who" }, icon(h.type), el("b", { text: friendly(h.addr) || h.addr }),
+       friendly(h.addr) ? el("span", { class: "faint mono", text: h.addr }) : null),
+    el("span", { class: "val", text: fmtBytes(h.bs + h.br) }),
+    el("span", { class: "bar" }, el("i", { class: isMe(h.addr) ? "me" : "", style: `width:${(100 * (h.bs + h.br) / max).toFixed(1)}%` })))));
+}
+function renderTopSites() {
+  const ul = $("top-sites");
+  const agg = new Map();
+  for (const r of state.domains || []) {
+    if (selected && r.device !== selected) continue;
+    const a = agg.get(r.domain) || { domain: r.domain, hits: 0, devices: new Set() };
+    a.hits += r.hits; a.devices.add(r.device); agg.set(r.domain, a);
+  }
+  const rows = [...agg.values()].sort((a, b) => b.hits - a.hits).slice(0, 8);
+  if (!rows.length) { ul.replaceChildren(el("li", { class: "empty", style: "display:block", text: "No sites seen yet." })); return; }
+  const max = Math.max(1, ...rows.map(r => r.hits));
+  ul.replaceChildren(...rows.map(r => el("li", { "data-site": r.domain, title: "Show in Sites visited" },
+    el("span", { class: "who" }, icon("globe"), el("b", { text: r.domain })),
+    el("span", { class: "val", text: `${fmtNum(r.hits)} · ${r.devices.size} device${r.devices.size === 1 ? "" : "s"}` }),
+    el("span", { class: "bar" }, el("i", { style: `width:${(100 * r.hits / max).toFixed(1)}%;background:var(--other)` })))));
+}
+$("top-sites").addEventListener("pointerdown", ev => {
+  const li = ev.target.closest("[data-site]");
+  if (!li || ev.button !== 0) return;
+  $("dq").value = li.dataset.site;
+  go("sites");
+});
+
+function renderPrograms() {
+  if (!state.programs_available) {
+    $("prog-sub").textContent = state.live ? "Not available: install psutil (sudo apt install python3-psutil) and restart."
+                                           : "Only available when sniffing live on this machine.";
+    $("programs").replaceChildren();
+    return;
+  }
+  $("prog-sub").textContent = "Which program owns each connection of this computer. Hover a row for every peer.";
+  const rows = state.programs || [];
+  if (selecting($("programs"))) return;
+  if (!rows.length) { $("programs").replaceChildren(el("tr", {}, el("td", { colspan: 5, class: "empty", text: "No connections from this machine yet." }))); return; }
+  $("programs").replaceChildren(...rows.map(p => el("tr", { title: p.remotes.map(label).join("\n") + (p.n_remotes > p.remotes.length ? `\n… and ${p.n_remotes - p.remotes.length} more` : "") },
+    el("td", {}, el("b", { style: "font-weight:500", text: p.program }), p.pids.length ? el("span", { class: "faint", text: "  pid " + p.pids.join(", ") }) : null),
+    el("td", { class: "note", text: p.remotes.slice(0, 3).map(label).join(", ") + (p.n_remotes > 3 ? ` +${p.n_remotes - 3}` : "") }),
+    el("td", { class: "num", text: fmtNum(p.connections) }),
+    el("td", { class: "num", text: fmtBytes(p.bytes) }),
+    el("td", { class: "num muted", text: ago(p.last) }))));
+}
+
+// ---------------------------------------------------------------- alerts
+let alertLevel = "all";
+const LEVEL = { critical: ["!", "Critical"], warning: ["▲", "Warning"], info: ["i", "Info"] };
+document.querySelectorAll("#alert-filter button").forEach(b => b.onclick = () => {
+  alertLevel = b.dataset.l;
+  document.querySelectorAll("#alert-filter button").forEach(x => x.classList.toggle("on", x === b));
+  if (state) render();
+});
+function renderAlerts(ul, limit) {
+  const all = state.alerts || [];
+  const full = ul.id === "alerts";
+  const rows = all.filter(a => (!full || alertLevel === "all" || a.level === alertLevel) && (!selected || a.device === selected));
+  const ac = state.alert_counts || {};
+  if (full) $("alert-count").textContent = `${ac.critical || 0} critical · ${ac.warning || 0} warning · ${ac.info || 0} info`;
+  if (selecting(ul)) return;
+  if (!rows.length) {
+    ul.replaceChildren(el("li", { class: "empty", style: "display:block",
+      text: all.length ? (selected ? "No alerts for this device." : "No alerts match the filter.") : "Nothing suspicious so far." }));
+    return;
+  }
+  ul.replaceChildren(...rows.slice(0, limit).map(a => {
+    const [ic, word] = LEVEL[a.level] || LEVEL.info;
+    return el("li", { class: a.level + (a.device ? " click" : ""), "data-addr": a.device || null, title: a.device ? "Show device " + label(a.device) : null },
+      el("span", { class: "lvl-ic", "aria-hidden": "true", text: ic }),
+      el("span", {}, el("span", { class: "lvlword", text: word }), el("span", { class: "kind", text: a.kind }), a.msg),
+      el("span", { class: "when", text: full ? clock(a.ts) : ago(a.ts) }));
+  }));
+}
+
+// ---------------------------------------------------------------- devices
+let hostScope = "all";
+document.querySelectorAll("#host-scope button").forEach(b => b.onclick = () => {
+  hostScope = b.dataset.s;
+  document.querySelectorAll("#host-scope button").forEach(x => x.classList.toggle("on", x === b));
+  if (state) renderHosts();
+});
+$("hq").oninput = () => state && renderHosts();
+setupSort("hosts", "hosts-head", () => renderHosts());
+function renderHosts() {
+  const tb = $("hosts");
+  if (selecting(tb)) return;
+  const q = $("hq").value.trim().toLowerCase();
+  const peersOf = selected ? new Set(state.conversations.flatMap(c => c.a === selected ? [c.b] : c.b === selected ? [c.a] : [])) : null;
+  let rows = state.hosts.filter(h => {
+    if (peersOf && h.addr !== selected && !peersOf.has(h.addr)) return false;
+    const net = h.type === "internet" || h.type === "multicast";
+    if (hostScope === "lan" && net) return false;
+    if (hostScope === "internet" && !net) return false;
+    if (!q) return true;
+    return [h.addr, ...(h.addrs || []), h.name, friendly(h.addr), h.vendor, h.org, h.mac, h.type_label, h.os, countryName(h.country)]
+      .some(s => s && String(s).toLowerCase().includes(q));
+  });
+  const get = (h, k) => k === "name" ? (friendly(h.addr) || h.addr).toLowerCase() : k === "type" ? h.type_label :
+                        k === "total" ? h.bs + h.br : k === "country" ? countryName(h.country) || "" : h[k] ?? "";
+  rows = sortRows(rows, "hosts", get);
+  if (!rows.length) { tb.replaceChildren(el("tr", {}, el("td", { colspan: 10, class: "empty", text: state.hosts.length ? "No devices match." : "Waiting for packets…" }))); return; }
+  const max = Math.max(1, ...state.hosts.map(h => h.bs + h.br));
+  tb.replaceChildren(...rows.slice(0, 300).map(h => el("tr", { class: "click", "data-addr": h.addr },
+    el("td", {}, hostChip(h.addr, false)),
+    el("td", { title: (h.os ? h.os + " — " : "") + "why: " + (h.why || []).join("; ") }, h.type_label, h.os ? el("span", { class: "faint", text: " · " + h.os }) : null),
+    el("td", { class: "note", title: h.asn ? "AS" + h.asn : "", text: h.org }),
+    el("td", { text: h.country ? countryName(h.country) : "" }),
+    el("td", { class: "clip", title: h.vendor || null, text: h.vendor }),
+    el("td", { class: "mono muted", text: h.mac }),
+    el("td", { class: "num", title: fmtNum(h.ps) + " packets", text: fmtBytes(h.bs) }),
+    el("td", { class: "num", title: fmtNum(h.pr) + " packets", text: fmtBytes(h.br) }),
+    el("td", { title: fmtBytes(h.bs + h.br) }, el("span", { class: "minibar" }, el("i", { style: `width:${Math.max(2, 100 * (h.bs + h.br) / max).toFixed(1)}%${isMe(h.addr) ? ";background:var(--me)" : ""}` })),
+       el("span", { class: "faint", text: (100 * (h.bs + h.br) / Math.max(1, state.total_bytes)).toFixed(1) + "%" })),
+    el("td", { class: "num muted", text: ago(h.last) }))));
+}
+
+// ---------------------------------------------------------------- conversations
+$("q").oninput = () => state && renderConvs();
+setupSort("convs", "conv-head", () => renderConvs());
+function matches(c) {
+  if (selected && c.a !== selected && c.b !== selected) return false;
+  const q = $("q").value.trim().toLowerCase();
+  if (!q) return true;
+  return [c.a, c.b, label(c.a), label(c.b), friendly(c.a), friendly(c.b), c.proto, c.service, ...c.programs, ...c.domains].some(s => String(s).toLowerCase().includes(q));
+}
+function renderConvs() {
+  const tb = $("convs");
+  if (selecting(tb)) return;
+  const rows = sortRows(state.conversations.filter(matches), "convs", (c, k) => k === "a" || k === "b" ? label(c[k]).toLowerCase() : c[k]);
+  $("conv-count").textContent = rows.length === state.conversations.length ? `${fmtNum(rows.length)} conversations` : `${fmtNum(rows.length)} of ${fmtNum(state.conversations.length)}`;
+  if (!rows.length) { tb.replaceChildren(el("tr", {}, el("td", { colspan: 10, class: "empty", text: state.conversations.length ? "No conversations match the filter." : "Waiting for packets…" }))); return; }
+  tb.replaceChildren(...rows.slice(0, 300).map(c => el("tr", {},
+    el("td", {}, hostChip(c.a)), el("td", {}, hostChip(c.b)),
+    protoCell(c.proto),
+    el("td", { text: c.service }),
+    el("td", {}, tags(c.programs)),
+    el("td", { class: "note", title: c.domains.join(", "), text: c.domains.join(", ") }),
+    el("td", { class: "num", text: fmtNum(c.a_to_b) }),
+    el("td", { class: "num", text: fmtNum(c.b_to_a) }),
+    el("td", { class: "num", style: "font-weight:500", text: fmtBytes(c.bytes) }),
+    el("td", { class: "num muted", text: ago(c.last) }))));
+}
+
+// ---------------------------------------------------------------- sites visited
+const VIA = { sni: "HTTPS (SNI)", http: "plain HTTP", dns: "DNS lookup" };
+$("dq").oninput = () => state && renderDomains();
+setupSort("domains", "dom-head", () => renderDomains());
+function renderDomains() {
+  const tb = $("domains");
+  if (selecting(tb)) return;
+  const q = $("dq").value.trim().toLowerCase();
+  let rows = (state.domains || []).filter(r => (!selected || r.device === selected) &&
+    (!q || r.domain.includes(q) || r.device.includes(q) || label(r.device).toLowerCase().includes(q)));
+  rows = sortRows(rows, "domains", (r, k) => k === "device" ? label(r.device).toLowerCase() : r[k]);
+  if (!rows.length) {
+    tb.replaceChildren(el("tr", {}, el("td", { colspan: 5, class: "empty",
+      text: (state.domains || []).length ? "No sites match the filter." : "No sites seen yet." })));
+    return;
+  }
+  tb.replaceChildren(...rows.slice(0, 400).map(r => el("tr", {},
+    el("td", {}, hostChip(r.device)),
+    el("td", { style: "font-weight:500", text: r.domain }),
+    el("td", {}, tags(r.via.map(v => VIA[v] || v))),
+    el("td", { class: "num", text: fmtNum(r.hits) }),
+    el("td", { class: "num muted", text: ago(r.last) }))));
+}
+
+// ---------------------------------------------------------------- live packets + inspector
+function renderRecent() {
+  const tb = $("recent");
+  if (selecting(tb)) return;
+  const ep = (a, p) => label(a) + (p != null ? ":" + p : "");
+  const rows = state.recent.slice().reverse().filter(p => !selected || resolve(p.src) === selected || resolve(p.dst) === selected).slice(0, 60);
+  if (!rows.length) { tb.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty", text: "No packets yet." }))); return; }
+  tb.replaceChildren(...rows.map(p => {
+    const t = new Date(p.ts * 1000);
+    return el("tr", { class: "click", title: p.summary, "data-pid": p.id },
+      el("td", { class: "mono muted", text: t.toLocaleTimeString([], { hour12: false }) + "." + String(t.getMilliseconds()).padStart(3, "0") }),
+      el("td", { style: isMe(p.src) ? "color:var(--me)" : null, text: ep(p.src, p.sport) }),
+      el("td", { style: isMe(p.dst) ? "color:var(--me)" : null, text: ep(p.dst, p.dport) }),
+      protoCell(p.proto),
+      el("td", { class: "note", text: p.note || p.summary.replace(/^Ether \/ /, "") }),
+      el("td", { class: "num muted", text: p.len }));
+  }));
+}
+const ENCRYPTED_PORTS = new Set([443, 8443, 853, 993, 995, 465, 5223, 5228, 22]);
+$("recent").addEventListener("pointerdown", ev => {
+  const tr = ev.target.closest("tr[data-pid]");
+  if (tr && ev.button === 0) openPacket(+tr.dataset.pid);
+});
+async function openPacket(pid) {
+  const p = state.recent.find(r => r.id === pid);
+  const r = await fetch("/api/packet?id=" + pid, { cache: "no-store" });
+  if (!r.ok) { toast("That packet is no longer in memory (only the last 2000 are kept).", true); return; }
+  const d = await r.json();
+  $("pk-title").textContent = `Packet #${d.id}`;
+  $("pk-summary").textContent = d.summary;
+  $("pk-layers").textContent = d.layers;
+  $("pk-hex").textContent = d.hex;
+  const enc = p && (ENCRYPTED_PORTS.has(p.sport) || ENCRYPTED_PORTS.has(p.dport) || (p.proto === "UDP" && (p.sport === 443 || p.dport === 443)));
+  $("pk-explain").replaceChildren();
+  if (enc && d.payload_len) {
+    $("pk-explain").append(el("div", { class: "explain",
+      text: "This packet is encrypted (HTTPS/TLS, QUIC or similar). Its content is unreadable here; only who talks to whom, when, " +
+            "and how much is visible." + (p.note ? " The site name was readable during the handshake: " + p.note.replace("TLS hello → ", "") + "." : "") }));
+  }
+  $("pk-payload-wrap").style.display = d.payload_len ? "" : "none";
+  $("pk-payload-title").textContent = `Payload as text (${fmtNum(d.payload_len)} bytes${d.mostly_text ? "" : ", mostly binary"})`;
+  $("pk-payload").textContent = d.payload_text;
+  if (!$("pk").open) $("pk").showModal();
+  $("pk-close").focus();
+}
+$("pk-close").onclick = () => $("pk").close();
+$("pk").addEventListener("pointerdown", ev => { if (ev.target === $("pk")) $("pk").close(); });
+
+// ---------------------------------------------------------------- device drawer
+// Tables redraw every second, so react on pointerdown rather than click.
+document.addEventListener("pointerdown", ev => {
+  if (ev.button !== 0) return;
+  const t = ev.target.closest("[data-addr]");
+  if (t && !t.closest("#graph")) { ev.preventDefault(); openDrawer(t.dataset.addr); }
+});
+function openDrawer(addr) {
+  drawerAddr = resolve(addr);
+  renderDrawer();
+  $("drawer").classList.add("open");
+  $("drawer").setAttribute("aria-hidden", "false");
+}
+function closeDrawer() {
+  drawerAddr = null;
+  $("drawer").classList.remove("open");
+  $("drawer").setAttribute("aria-hidden", "true");
+}
+$("dr-close").onclick = closeDrawer;
+$("dr-focus").onclick = () => setFocus(selected === drawerAddr ? null : drawerAddr);
+function paintFocusBtn() {
+  const on = selected === drawerAddr;
+  $("dr-focus").replaceChildren(icon(on ? "x" : "target"), on ? "Stop focusing" : "Focus all views on this device");
+  $("dr-focus").className = "btn sm" + (on ? " on" : "");
+}
+function dl(pairs) {
+  const d = el("dl", { class: "info-grid" });
+  for (const [k, v] of pairs) if (v !== "" && v != null && !(Array.isArray(v) && !v.length))
+    d.append(el("dt", { text: k }), el("dd", {}, ...(Array.isArray(v) ? [v.join(", ")] : [v])));
+  return d;
+}
+const sec = (title, ...kids) => el("div", { class: "dr-sec" }, el("h3", { text: title }), ...kids);
+function renderDrawer() {
+  const addr = drawerAddr;
+  const h = hostIndex.get(addr) || { addr, why: [] };
+  $("dr-ic").replaceChildren(icon(h.type || "unknown"));
+  $("dr-ic").style.background = nodeColor(addr);
+  $("dr-name").textContent = friendly(addr) || addr;
+  $("dr-sub").textContent = [h.type_label, h.os, isMe(addr) ? "this machine" : "", friendly(addr) ? addr : ""].filter(Boolean).join(" · ");
+  paintFocusBtn();
+
+  // rename
+  const inp = el("input", { type: "text", value: h.src === "custom" ? h.name : "", placeholder: h.name && h.src !== "custom" ? h.name : "e.g. Living room TV", "aria-label": "Your name for this device", maxlength: 80 });
+  const form = el("form", { class: "rename" }, inp, el("button", { class: "btn primary", type: "submit", text: "Save" }));
+  form.onsubmit = async ev => { ev.preventDefault(); if (await saveName(addr, inp.value.trim())) renderDrawer(); };
+  const renameSec = sec("Your name for it", form,
+    el("div", { class: "help", text: `Saved by ${h.mac ? "MAC address (" + h.mac + ")" : "IP address"}. ${h.name && h.src !== "custom" ? " Detected name: " + h.name + "." : ""} Save it empty to remove your name.` }));
+
+  // live traffic numbers (refreshed by updateDrawerLive)
+  const stats = el("div", { class: "stats3", id: "dr-stats" });
+
+  // peers by bytes
+  const peers = new Map();
+  for (const c of state.conversations) {
+    if (c.a !== addr && c.b !== addr) continue;
+    const o = c.a === addr ? c.b : c.a;
+    peers.set(o, (peers.get(o) || 0) + c.bytes);
+  }
+  const peerList = [...peers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 24);
+  const sites = (state.domains || []).filter(r => r.device === addr).slice(0, 20);
+  const alerts = (state.alerts || []).filter(a => a.device === addr).slice(0, 10);
+
+  const body = [
+    renameSec,
+    sec("Traffic", stats),
+    sec("Identity", dl([
+      ["IP address", (h.addr || addr) + (isMe(addr) ? "  (this machine)" : "")],
+      ["Other addresses", (h.addrs || []).filter(a => a !== h.addr)],
+      ["Name", h.name ? `${h.name}  (from ${SRC_TEXT[h.src] || h.src})` : "unknown"],
+      ["Device type", h.type_label ? h.type_label + (h.os ? " · " + h.os : "") : ""],
+      ["Why we think so", h.why || []],
+      ["Model", h.model], ["Advertised services", h.services || []],
+      ["MAC address", h.mac], ["Vendor (from MAC)", h.vendor],
+      ["Network owner", h.org ? h.org + (h.asn ? `  (AS${h.asn})` : "") : ""],
+      ["Country", h.country ? `${countryName(h.country)} (${h.country})` : ""],
+    ])),
+  ];
+  if (peerList.length) body.push(sec(`Talks to (${peers.size})`, el("div", { class: "peers" }, ...peerList.map(([p, b]) => {
+    const ph = hostIndex.get(p);
+    return el("span", { class: "peer", "data-addr": p, title: p }, icon(ph ? ph.type : "unknown"),
+              el("span", { text: friendly(p) || p }), el("small", { text: fmtBytes(b) }));
+  }))));
+  if (sites.length) body.push(sec("Sites visited", el("div", { class: "tags" }, ...sites.map(r => el("span", { class: "tag", text: r.domain })))));
+  if (alerts.length) {
+    const ul = el("ul", { class: "alerts", style: "margin:0 -20px" });
+    ul.append(...alerts.map(a => el("li", { class: a.level },
+      el("span", { class: "lvl-ic", text: (LEVEL[a.level] || LEVEL.info)[0] }),
+      el("span", {}, el("span", { class: "kind", text: a.kind }), a.msg),
+      el("span", { class: "when", text: ago(a.ts) }))));
+    body.push(sec("Alerts", ul));
+  }
+  if (h.type === "internet") {
+    const box = sec("Registry record (whois / RDAP)", el("div", { class: "muted", text: "Asking the internet registries who this address belongs to…" }));
+    body.push(box);
+    loadWhois(addr, box);
+  } else if (h.type !== "multicast") {
+    body.push(el("div", { class: "explain", text: "To be sure which device this is: check your router's list of connected devices " +
+      "(it shows name, IP and MAC), or look up the IP/MAC in the device's own Wi-Fi settings. Then give it a name above so it's remembered." }));
+  }
+  $("dr-body").replaceChildren(...body);
+  $("dr-body").scrollTop = 0;
+  updateDrawerLive();
+}
+function updateDrawerLive() {
+  const s = $("dr-stats"); if (!s) return;
+  const h = hostIndex.get(drawerAddr) || {};
+  s.replaceChildren(
+    el("div", {}, el("small", { text: "Sent" }), el("b", { text: fmtBytes(h.bs || 0) })),
+    el("div", {}, el("small", { text: "Received" }), el("b", { text: fmtBytes(h.br || 0) })),
+    el("div", {}, el("small", { text: "Last seen" }), el("b", { text: h.last ? ago(h.last) : "–" })));
+}
+async function loadWhois(addr, box) {
+  let d;
+  try { d = await (await fetch("/api/whois?ip=" + encodeURIComponent(addr), { cache: "no-store" })).json(); }
+  catch (e) { d = { error: "lookup failed" }; }
+  if (drawerAddr !== addr) return;
+  const h3 = el("h3", { text: "Registry record (whois / RDAP)" });
+  if (d.error) { box.replaceChildren(h3, el("div", { class: "muted", text: d.error })); return; }
+  const contacts = (d.contacts || []).map(c => [c.roles.join(", ") || "contact", [c.name, c.email, c.address].filter(Boolean).join(" · ")]);
+  const link = d.link && d.link.startsWith("https://") ? el("a", { href: d.link, target: "_blank", rel: "noopener noreferrer", text: d.link }) : "";
+  box.replaceChildren(h3,
+    dl([["Network", [d.network, d.handle].filter(Boolean).join(" · ")], ["Address range", d.range],
+        ["Registered country", d.country ? `${countryName(d.country)} (${d.country})` : ""],
+        ["Registry", d.registry], ["Allocation", d.type], ...contacts, ["Remarks", d.remarks], ["Full record", link]]));
+}
+
+// ---------------------------------------------------------------- keyboard
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape") {
+    if ($("pk").open || $("cf").open) return;          // the dialog closes itself
+    if ($("mapcard").classList.contains("full")) { toggleFull(); return; }
+    if (drawerAddr) { closeDrawer(); return; }
+    if ($("more").open) { $("more").open = false; return; }
+  }
+  if (ev.target.matches("input, textarea, select") || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.key === "/") {
+    const s = document.querySelector(".page.on input[type=search]");
+    if (s) { ev.preventDefault(); s.focus(); s.select(); }
+  } else if (ev.key === "p" || ev.key === "P") togglePause();
+  else if (/^[1-6]$/.test(ev.key)) go(Object.keys(PAGES)[+ev.key - 1]);
+});
+
+// ---------------------------------------------------------------- rate chart
+let rateMetric = 1;   // index into state.rate rows: 1 = packets/s, 2 = bytes/s
+document.querySelectorAll("#rate-metric button").forEach(b => b.onclick = () => {
+  rateMetric = +b.dataset.m;
+  document.querySelectorAll("#rate-metric button").forEach(x => x.classList.toggle("on", x === b));
+  if (state) renderRate();
+});
+function renderRate() {
+  const svg = $("rate");
+  const W = svg.clientWidth || 600, H = svg.clientHeight || 210;
+  const m = { l: rateMetric === 2 ? 58 : 40, r: 8, t: 10, b: 22 };
+  const data = state.rate, M = rateMetric;
+  const fmt = M === 2 ? v => fmtBytes(v) : v => fmtNum(v);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.replaceChildren();
+  const now = state.now, span = 120;
+  const x = t => m.l + (W - m.l - m.r) * (1 - (now - t) / span);
+  const maxV = Math.max(M === 2 ? 1024 : 5, ...data.map(d => d[M]));
+  const step = niceStep(maxV / 4);
+  const top = Math.ceil(maxV / step) * step;
+  const y = v => H - m.b - (H - m.t - m.b) * v / top;
+
+  const defs = el("svg:defs", {}, el("svg:linearGradient", { id: "rg", x1: 0, x2: 0, y1: 0, y2: 1 },
+    el("svg:stop", { offset: "0", "stop-color": "var(--accent)", "stop-opacity": ".28" }),
+    el("svg:stop", { offset: "1", "stop-color": "var(--accent)", "stop-opacity": "0" })));
+  svg.append(defs);
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    svg.append(el("svg:line", { class: v === 0 ? "baseline" : "gridline", x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }));
+    svg.append(el("svg:text", { class: "tick", x: m.l - 6, y: y(v) + 4, "text-anchor": "end", text: fmt(v) }));
+  }
+  for (const s of [120, 90, 60, 30, 0]) {
+    svg.append(el("svg:text", { class: "tick", x: x(now - s), y: H - 5, "text-anchor": s === 120 ? "start" : s === 0 ? "end" : "middle", text: s ? `-${s}s` : "now" }));
+  }
+  if (data.length > 1) {
+    const pts = data.map(d => [x(d[0]), y(d[M])]);
+    const path = "M" + pts.map(p => p.map(n => n.toFixed(1)).join(",")).join("L");
+    svg.append(el("svg:path", { fill: "url(#rg)", d: `${path}L${pts.at(-1)[0].toFixed(1)},${y(0)}L${pts[0][0].toFixed(1)},${y(0)}Z` }));
+    svg.append(el("svg:path", { class: "line", d: path }));
+  }
+  const cross = el("svg:line", { class: "cross", y1: m.t, y2: H - m.b, visibility: "hidden" });
+  const dot = el("svg:circle", { r: 4, fill: "var(--accent)", stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" });
+  const hit = el("svg:rect", { x: m.l, y: 0, width: Math.max(0, W - m.l - m.r), height: H, fill: "transparent" });
+  svg.append(cross, dot, hit);
+  hit.addEventListener("pointermove", ev => {
+    if (!data.length) return;
+    const px = ev.offsetX * (W / svg.clientWidth);
+    let best = data[0];
+    for (const d of data) if (Math.abs(x(d[0]) - px) < Math.abs(x(best[0]) - px)) best = d;
+    cross.setAttribute("x1", x(best[0])); cross.setAttribute("x2", x(best[0])); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", x(best[0])); dot.setAttribute("cy", y(best[M])); dot.setAttribute("visibility", "visible");
+    showTip(ev, [el("strong", { text: `${fmtNum(best[1])} packets/s` }),
+                 el("div", { text: fmtBytes(best[2]) + "/s" }),
+                 el("div", { class: "muted", text: clock(best[0]) })]);
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); hideTip(); });
+}
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const f of [1, 2, 5, 10]) if (raw <= f * p) return f * p;
+  return 10 * p;
+}
+
+// ---------------------------------------------------------------- force-directed graph
+const graph = { nodes: new Map(), edges: [], svg: $("graph"), gEdges: null, gNodes: null, drag: null, alpha: 1 };
+(function initGraph() {
+  graph.gEdges = el("svg:g"); graph.gNodes = el("svg:g");
+  graph.svg.append(graph.gEdges, graph.gNodes);
+  requestAnimationFrame(tick);
+})();
+const graphVisible = () => page === "overview" && graph.svg.clientWidth > 0;
+
+function toggleFull() {
+  const card = $("mapcard"), full = !card.classList.contains("full");
+  card.classList.toggle("full", full);
+  if (full) document.body.append(el("div", { class: "backdrop", id: "map-backdrop", onclick: toggleFull }));
+  else $("map-backdrop")?.remove();
+  $("map-full").replaceChildren(icon(full ? "shrink" : "expand"), el("span", { text: full ? "Close" : "Expand" }));
+  if (state) { updateGraph(); graph.alpha = Math.max(graph.alpha, 0.5); }
+}
+$("map-full").onclick = toggleFull;
+$("map-reset").onclick = () => {
+  for (const n of graph.nodes.values()) { n.fixed = false; n.x = (graph.W || 800) / 2 + (Math.random() - .5) * 200; n.y = (graph.H || 520) / 2 + (Math.random() - .5) * 200; }
+  graph.alpha = 1;
+};
+addEventListener("resize", () => { if (state && page === "overview") { renderRate(); updateGraph(); } });
+
+function updateGraph() {
+  const W = graph.svg.clientWidth || 800, H = graph.svg.clientHeight || 520;
+  graph.svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  graph.W = W; graph.H = H;
+
+  // aggregate conversations into host pairs
+  const pairs = new Map();
+  for (const c of state.conversations) {
+    const k = c.a + "|" + c.b;
+    let p = pairs.get(k);
+    if (!p) pairs.set(k, p = { a: c.a, b: c.b, bytes: 0, packets: 0, byProto: {}, services: new Set() });
+    p.bytes += c.bytes; p.packets += c.packets;
+    const cat = c.proto === "TCP" || c.proto === "UDP" ? c.proto : "Other";
+    p.byProto[cat] = (p.byProto[cat] || 0) + c.bytes;
+    p.services.add(c.proto === c.service ? c.proto : `${c.service}/${c.proto}`);
+  }
+  const keep = new Set(state.hosts.slice(0, 60).map(h => h.addr));
+  for (const a of state.my_addrs) if (hostIndex.has(a)) keep.add(a);
+  const edges = [...pairs.values()].filter(p => keep.has(p.a) && keep.has(p.b));
+  const used = new Set(edges.flatMap(e => [e.a, e.b]));
+  $("map-empty").classList.toggle("hidden", used.size > 0);
+
+  let added = false;
+  // nodes: keep positions of existing ones, spawn new ones near a neighbour
+  for (const id of [...graph.nodes.keys()]) if (!used.has(id)) { graph.nodes.get(id).g.remove(); graph.nodes.delete(id); }
+  for (const id of used) {
+    if (graph.nodes.has(id)) continue;
+    const nb = edges.find(e => (e.a === id && graph.nodes.has(e.b)) || (e.b === id && graph.nodes.has(e.a)));
+    const anchor = nb ? graph.nodes.get(nb.a === id ? nb.b : nb.a) : { x: W / 2, y: H / 2 };
+    const n = { id, x: anchor.x + (Math.random() - .5) * 80, y: anchor.y + (Math.random() - .5) * 80, vx: 0, vy: 0 };
+    n.halo = el("svg:circle", { class: "halo" });
+    n.circle = el("svg:circle", { class: "body" });
+    n.text = el("svg:text", { "text-anchor": "middle" });
+    n.icon = el("svg:g");
+    n.g = el("svg:g", { class: "node", style: "cursor:pointer" }, n.halo, n.circle, n.icon, n.text);
+    n.g.addEventListener("pointerdown", ev => { ev.stopPropagation(); graph.drag = { n, moved: false }; graph.svg.setPointerCapture(ev.pointerId); });
+    n.g.addEventListener("pointerenter", ev => nodeTip(ev, n));
+    n.g.addEventListener("pointermove", ev => nodeTip(ev, n));
+    n.g.addEventListener("pointerleave", hideTip);
+    graph.gNodes.append(n.g);
+    graph.nodes.set(id, n);
+    graph.alpha = Math.max(graph.alpha, 0.6);
+    added = true;
+  }
+  const maxHostBytes = Math.max(1, ...[...used].map(id => { const h = hostIndex.get(id); return h ? h.bs + h.br : 0; }));
+  for (const n of graph.nodes.values()) {
+    const h = hostIndex.get(n.id) || { bs: 0, br: 0 };
+    n.r = 12 + 10 * Math.sqrt((h.bs + h.br) / maxHostBytes);
+    n.circle.setAttribute("r", n.r.toFixed(1));
+    n.halo.setAttribute("r", (n.r + 4).toFixed(1));
+    n.circle.setAttribute("fill", nodeColor(n.id));
+    n.text.setAttribute("y", (-n.r - 7).toFixed(1));
+    if (n.iconType !== h.type) {
+      n.iconType = h.type;
+      const sz = 14;
+      n.icon.replaceChildren(icon(h.type || "unknown", { x: -sz / 2, y: -sz / 2, width: sz, height: sz, class: "",
+                                                          style: "color:#fff", "stroke-width": 2.4 }));
+    }
+    const lb = friendly(n.id) || n.id;
+    n.text.textContent = lb.length > 26 ? lb.slice(0, 25) + "…" : lb;
+  }
+
+  // edges
+  const maxB = Math.max(1, ...edges.map(e => e.bytes));
+  graph.gEdges.replaceChildren();
+  graph.edges = edges.map(e => {
+    const dom = Object.entries(e.byProto).sort((x, y) => y[1] - x[1])[0][0];
+    const line = el("svg:line", { class: "edge", stroke: protoColor(dom), "stroke-width": (1.5 + 6 * Math.sqrt(e.bytes / maxB)).toFixed(1) });
+    const hitLine = el("svg:line", { stroke: "transparent", "stroke-width": 12 });
+    hitLine.addEventListener("pointermove", ev => showTip(ev, [
+      el("strong", { text: fmtBytes(e.bytes) }),
+      el("div", { text: `${label(e.a)}  ⇄  ${label(e.b)}` }),
+      el("div", { class: "muted", text: `${fmtNum(e.packets)} packets · ${[...e.services].slice(0, 6).join(", ")}` })]));
+    hitLine.addEventListener("pointerleave", hideTip);
+    graph.gEdges.append(line, hitLine);
+    return { ...e, line, hitLine, s: graph.nodes.get(e.a), t: graph.nodes.get(e.b) };
+  });
+  applyGraphHighlight();
+  if (added) { for (let i = 0; i < 200; i++) simStep(); graph.alpha = Math.max(graph.alpha, 0.2); }
+  drawGraph();
+}
+
+function nodeTip(ev, n) {
+  if (graph.drag) return;
+  const h = hostIndex.get(n.id) || {};
+  const peers = graph.edges.filter(e => e.a === n.id || e.b === n.id).length;
+  showTip(ev, [
+    el("strong", { text: (friendly(n.id) || n.id) + (isMe(n.id) ? "  — this machine" : "") }),
+    el("div", { text: `${fmtBytes((h.bs || 0) + (h.br || 0))} · talks to ${peers} host${peers === 1 ? "" : "s"}` }),
+    el("div", { class: "muted", text: [h.type_label, h.os].filter(Boolean).join(" · ") + (h.why && h.why.length && h.type !== "internet" ? "  (" + h.why.slice(0, 2).join("; ") + ")" : "") }),
+    el("div", { class: "muted", text: [n.id, h.vendor, h.org && h.type === "internet" ? h.org + (h.asn ? " AS" + h.asn : "") : "",
+                                       h.country ? countryName(h.country) : ""].filter(Boolean).join(" · ") }),
+    el("div", { class: "muted", text: "Click for details" }),
+  ]);
+}
+
+function applyGraphHighlight() {
+  for (const n of graph.nodes.values()) {
+    const linked = !selected || n.id === selected || graph.edges.some(e => (e.a === selected && e.b === n.id) || (e.b === selected && e.a === n.id));
+    n.g.setAttribute("class", "node" + (linked ? "" : " dim") + (n.id === selected ? " sel" : ""));
+  }
+  for (const e of graph.edges) e.line.setAttribute("class", "edge" + (!selected || e.a === selected || e.b === selected ? "" : " dim"));
+}
+
+graph.svg.addEventListener("pointermove", ev => {
+  const d = graph.drag; if (!d) return;
+  const r = graph.svg.getBoundingClientRect();
+  d.n.x = (ev.clientX - r.left) * (graph.W / r.width); d.n.y = (ev.clientY - r.top) * (graph.H / r.height);
+  d.n.vx = d.n.vy = 0; d.n.fixed = true; d.moved = true; graph.alpha = Math.max(graph.alpha, 0.3);
+  hideTip();
+});
+graph.svg.addEventListener("pointerup", () => {
+  const d = graph.drag; graph.drag = null; if (!d) return;
+  if (!d.moved) {   // a click: focus this host and show its details (click again to unfocus)
+    if (selected === d.n.id) { setFocus(null); closeDrawer(); }
+    else { setFocus(d.n.id); openDrawer(d.n.id); }
+  }
+});
+graph.svg.addEventListener("pointerdown", () => { if (selected) { setFocus(null); } });   // click on empty space
+
+function simStep() {
+  const nodes = [...graph.nodes.values()], W = graph.W || 800, H = graph.H || 520;
+  if (graph.alpha > 0.01 && nodes.length) {
+    const a = graph.alpha;
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+      const p = nodes[i], q = nodes[j];
+      let dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy || 1;
+      const f = Math.min(5500 / d2, 10) * a, d = Math.sqrt(d2);
+      dx /= d; dy /= d;
+      p.vx -= dx * f; p.vy -= dy * f; q.vx += dx * f; q.vy += dy * f;
+    }
+    for (const e of graph.edges) {
+      if (!e.s || !e.t) continue;
+      const dx = e.t.x - e.s.x, dy = e.t.y - e.s.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const f = (d - 130) * 0.02 * a;
+      e.s.vx += dx / d * f; e.s.vy += dy / d * f; e.t.vx -= dx / d * f; e.t.vy -= dy / d * f;
+    }
+    for (const n of nodes) {
+      n.vx += (W / 2 - n.x) * 0.004 * a; n.vy += (H / 2 - n.y) * 0.004 * a;
+      if ((graph.drag && graph.drag.n === n) || n.fixed) { n.vx = n.vy = 0; continue; }
+      n.vx *= 0.6; n.vy *= 0.6;
+      n.x = Math.max(n.r + 4, Math.min(W - n.r - 4, n.x + n.vx));
+      n.y = Math.max(n.r + 20, Math.min(H - n.r - 4, n.y + n.vy));
+    }
+    graph.alpha *= 0.985;
+  }
+}
+function tick() {
+  if (graphVisible()) { simStep(); drawGraph(); }
+  requestAnimationFrame(tick);
+}
+function drawGraph() {
+  for (const n of graph.nodes.values()) n.g.setAttribute("transform", `translate(${n.x.toFixed(1)},${n.y.toFixed(1)})`);
+  for (const e of graph.edges) if (e.s && e.t) for (const l of [e.line, e.hitLine]) {
+    l.setAttribute("x1", e.s.x.toFixed(1)); l.setAttribute("y1", e.s.y.toFixed(1));
+    l.setAttribute("x2", e.t.x.toFixed(1)); l.setAttribute("y2", e.t.y.toFixed(1));
+  }
+}
+
+go(location.hash.slice(1) || "overview");
+poll();
+</script>
+</body>
+</html>

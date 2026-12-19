@@ -1,0 +1,27 @@
+# --- private: data about YOUR network, created when Wiretap runs -----------
+# recorded traffic
+captures/
+*.pcap
+*.pcapng
+# MAC / IP addresses of devices seen on your network
+known_devices.json
+# your own names for your devices
+names.json
+*.log
+
+# --- downloaded IP databases (get them with: python3 ipinfo.py --update) ---
+data/*.gz
+data/*.csv
+data/*.tsv
+
+# --- Python ----------------------------------------------------------------
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# --- editors / OS ----------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+.DS_Store
