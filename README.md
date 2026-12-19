@@ -187,6 +187,10 @@ You are responsible for how you use this software.
 - IP-to-ASN data from [iptoasn.com](https://iptoasn.com/) (public domain)
 - IP-to-country data by [DB-IP](https://db-ip.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
+## License
+
+Released under the [MIT License](LICENSE).
+
 ## Author
 
 **Andreas Kandilas** · [@andreaskan4](https://github.com/andreaskan4)
